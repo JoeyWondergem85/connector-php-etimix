@@ -27,7 +27,12 @@ readonly class ImportService
         $clientId ??= $this->clientId;
         $clientSecret ??= $this->clientSecret;
         $baseApiUrl ??= $this->baseApiUrl;
-        $productsLimit ??= $this->productsLimit ?? '1000';
+        if (trim($productsLimit ?? '') === '') {
+            $productsLimit = $this->productsLimit;
+        }
+        if (trim($productsLimit ?? '') === '') {
+            $productsLimit = '1000';
+        }
 
         if (!in_array($this->tradeProductMode, ['numbered', 'repeated'], true)) {
             throw new \InvalidArgumentException('TRADE_PRODUCT_MODE must be "numbered" or "repeated".');

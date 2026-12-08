@@ -50,10 +50,23 @@ if ($configuredStatus !== 1 || !str_contains($configured->fetch(), 'ETIMIX_PRODU
     throw new RuntimeException('CLI limit option must reach import validation without requiring environment variables.');
 }
 
+$blankOption = new BufferedOutput();
+$blankOptionStatus = $app->run(new ArrayInput([
+    'command' => 'connector:run:import',
+    '--etimix_client_id' => 'test-id',
+    '--etimix_client_secret' => 'test-secret',
+    '--etimix_baseapi_url' => 'not-a-url',
+    '--etimix_products_limit' => '',
+]), $blankOption);
+
+if ($blankOptionStatus !== 1 || !str_contains($blankOption->fetch(), 'ETIMIX_BASEAPI_URL')) {
+    throw new RuntimeException('Blank CLI limit must use the default and reach URL validation.');
+}
+
 $_ENV['ETIMIX_CLIENT_ID'] = 'test-id';
 $_ENV['ETIMIX_CLIENT_SECRET'] = 'test-secret';
 $_ENV['ETIMIX_BASEAPI_URL'] = 'not-a-url';
-$_ENV['ETIMIX_PRODUCTS_LIMIT'] = '250001';
+$_ENV['ETIMIX_PRODUCTS_LIMIT'] = '';
 
 $envApp = new Application(new Kernel('test', true));
 $envApp->setAutoExit(false);
@@ -63,8 +76,21 @@ $envStatus = $envApp->run(new ArrayInput([
     'command' => 'connector:run:import',
 ]), $environment);
 
-if ($envStatus !== 1 || !str_contains($environment->fetch(), 'ETIMIX_PRODUCTS_LIMIT')) {
-    throw new RuntimeException('Environment variable execution mode must remain supported.');
+if ($envStatus !== 1 || !str_contains($environment->fetch(), 'ETIMIX_BASEAPI_URL')) {
+    throw new RuntimeException('Blank environment limit must use the default and reach URL validation.');
+}
+
+$_ENV['ETIMIX_PRODUCTS_LIMIT'] = '250001';
+$invalidEnvApp = new Application(new Kernel('test', true));
+$invalidEnvApp->setAutoExit(false);
+$invalidEnvApp->setCatchExceptions(false);
+$invalidEnvironment = new BufferedOutput();
+$invalidEnvStatus = $invalidEnvApp->run(new ArrayInput([
+    'command' => 'connector:run:import',
+]), $invalidEnvironment);
+
+if ($invalidEnvStatus !== 1 || !str_contains($invalidEnvironment->fetch(), 'ETIMIX_PRODUCTS_LIMIT')) {
+    throw new RuntimeException('Environment variable execution mode must still reject invalid limits.');
 }
 
 echo "Import command health checks passed.\n";
