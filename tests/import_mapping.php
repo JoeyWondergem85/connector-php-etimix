@@ -29,21 +29,23 @@ namespace App\DataSource\Service {
     function curl_exec(string $handle): string
     {
         return str_contains($handle, '/oauth/')
-            ? '{"access_token":"test-token"}'
-            : json_encode([
+            ? ($GLOBALS['testTokenResponse'] ?? '{"access_token":"test-token"}')
+            : ($GLOBALS['testProductResponse'] ?? json_encode([
                 'totalCount' => count($GLOBALS['testProducts']),
                 'items' => $GLOBALS['testProducts'],
-            ], JSON_THROW_ON_ERROR);
+            ], JSON_THROW_ON_ERROR));
     }
 
     function curl_error(string $handle): string
     {
-        return '';
+        return $GLOBALS['testCurlError'] ?? '';
     }
 
     function curl_getinfo(string $handle, int $option): int
     {
-        return 200;
+        return str_contains($handle, '/oauth/')
+            ? ($GLOBALS['testTokenHttpCode'] ?? 200)
+            : ($GLOBALS['testProductHttpCode'] ?? 200);
     }
 
     function curl_close(string $handle): void
@@ -61,9 +63,16 @@ namespace {
     {
         public array $rows = [];
         public string $notification = '';
+        public array $logs = [];
 
         public function info(string $message): void
         {
+            $this->logs[] = ['info', $message];
+        }
+
+        public function error(string $message): void
+        {
+            $this->logs[] = ['error', $message];
         }
 
         public function appendManyToOutputFile(array $products): void
@@ -128,6 +137,11 @@ namespace {
     check(in_array($productsUrl . '?limit=10&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'configured products URL must be used');
     parse_str($GLOBALS['tokenRequestBody'], $tokenRequest);
     check($tokenRequest['client_id'] === 'customer-id' && $tokenRequest['client_secret'] === 'customer-secret', 'configured OAuth credentials must be used');
+    check(
+        count(array_filter($collector->logs, static fn (array $log): bool => str_contains($log[1], 'offset 0, items 3, totalCount 3'))) === 1,
+        'page logs should contain offset and item count'
+    );
+    check(!str_contains(json_encode($collector->logs, JSON_THROW_ON_ERROR), 'customer-secret'), 'logs must not contain credentials');
     check(count($collector->rows) === 3, 'numbered mode should emit one row per product');
     check(str_contains($collector->notification, '3 rows'), 'notification must count output rows');
     $first = $collector->rows[0];
@@ -146,6 +160,12 @@ namespace {
     check(!array_key_exists('tradeproduct_1_TradeProductId', $collector->rows[2]), 'empty trade list must leave product-only row');
 
     $collector = new OutputCollector();
+    (new ImportService($collector, 'numbered', 'fallback-id', 'fallback-secret', 'not-a-url'))->run('option-id', 'option-secret', $productsUrl);
+    parse_str($GLOBALS['tokenRequestBody'], $optionRequest);
+    check($optionRequest['client_id'] === 'option-id' && $optionRequest['client_secret'] === 'option-secret', 'CLI options must override configured environment values');
+    check(count($collector->rows) === 3, 'CLI options should produce the same output as environment settings');
+
+    $collector = new OutputCollector();
     (new ImportService($collector, 'repeated', 'customer-id', 'customer-secret', $productsUrl))->run();
     check(count($collector->rows) === 4, 'repeated mode should emit one row per trade product and preserve empty products');
     check(str_contains($collector->notification, '4 rows'), 'repeated notification must count output rows');
@@ -156,6 +176,32 @@ namespace {
     check(!array_key_exists('tradeproduct_1_TradeProductId', $collector->rows[0]), 'repeated mode must not number columns');
     check($collector->rows[2]['tradeproduct_TradeProductId'] === 203, 'single trade product must have its own row');
     check($collector->rows[3]['product_productId'] === 103 && !array_key_exists('tradeproduct_TradeProductId', $collector->rows[3]), 'empty trade list must leave product-only row');
+
+    foreach ([
+        ['testTokenHttpCode', 401, 'OAuth request failed (HTTP 401)'],
+        ['testTokenResponse', '{"error":"invalid_client"}', 'OAuth response did not contain an access token'],
+        ['testTokenResponse', 'invalid-json', 'OAuth response was not valid JSON'],
+        ['testProductHttpCode', 500, 'Products request failed (HTTP 500'],
+        ['testProductResponse', 'invalid-json', 'Products response was not valid JSON'],
+        ['testProductResponse', '{"totalCount":0,"items":[]}', 'Products response contained no importable products'],
+        ['testProductResponse', '{"totalCount":2,"items":[{}]}', 'Products response contained no importable products'],
+        ['testProductResponse', '{"totalCount":1}', 'Products response did not contain an items array'],
+        ['testCurlError', 'secret transport details', 'OAuth request failed (transport error'],
+    ] as [$setting, $value, $expectedMessage]) {
+        $GLOBALS[$setting] = $value;
+        $collector = new OutputCollector();
+        try {
+            (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $productsUrl))->run();
+            throw new \RuntimeException('Expected import failure: ' . $setting);
+        } catch (\RuntimeException $e) {
+            check(str_contains($e->getMessage(), $expectedMessage), 'failure should report its stage: ' . $setting);
+            check(!str_contains($e->getMessage(), 'secret'), 'failure must not disclose secrets: ' . $setting);
+            check($collector->rows === [] && $collector->notification === '', 'failure must not report a successful import: ' . $setting);
+            check(count(array_filter($collector->logs, static fn (array $log): bool => $log[0] === 'error')) > 0, 'failure must be visible in application logs: ' . $setting);
+            check(!str_contains(json_encode($collector->logs, JSON_THROW_ON_ERROR), 'secret'), 'error logs must not disclose secrets: ' . $setting);
+        }
+        unset($GLOBALS[$setting]);
+    }
 
     try {
         (new ImportService(new OutputCollector(), 'invalid', 'customer-id', 'customer-secret', $productsUrl))->run();
