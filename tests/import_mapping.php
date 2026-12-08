@@ -14,11 +14,15 @@ namespace Productsup\CDE\ContainerApi {
 namespace App\DataSource\Service {
     function curl_init(string $url): string
     {
+        $GLOBALS['requestedUrls'][] = $url;
         return $url;
     }
 
     function curl_setopt(string $handle, int $option, mixed $value): bool
     {
+        if ($option === CURLOPT_POSTFIELDS) {
+            $GLOBALS['tokenRequestBody'] = $value;
+        }
         return true;
     }
 
@@ -117,8 +121,13 @@ namespace {
         ['productId' => 103, 'tradeProducts' => []],
     ];
 
+    $productsUrl = 'https://customer.example.test/api/v2/products';
+    $GLOBALS['requestedUrls'] = [];
     $collector = new OutputCollector();
-    (new ImportService($collector, 'numbered'))->run();
+    (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $productsUrl))->run();
+    check(in_array($productsUrl . '?limit=10&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'configured products URL must be used');
+    parse_str($GLOBALS['tokenRequestBody'], $tokenRequest);
+    check($tokenRequest['client_id'] === 'customer-id' && $tokenRequest['client_secret'] === 'customer-secret', 'configured OAuth credentials must be used');
     check(count($collector->rows) === 3, 'numbered mode should emit one row per product');
     check(str_contains($collector->notification, '3 rows'), 'notification must count output rows');
     $first = $collector->rows[0];
@@ -137,7 +146,7 @@ namespace {
     check(!array_key_exists('tradeproduct_1_TradeProductId', $collector->rows[2]), 'empty trade list must leave product-only row');
 
     $collector = new OutputCollector();
-    (new ImportService($collector, 'repeated'))->run();
+    (new ImportService($collector, 'repeated', 'customer-id', 'customer-secret', $productsUrl))->run();
     check(count($collector->rows) === 4, 'repeated mode should emit one row per trade product and preserve empty products');
     check(str_contains($collector->notification, '4 rows'), 'repeated notification must count output rows');
     check($collector->rows[0]['product_productId'] === 101 && $collector->rows[1]['product_productId'] === 101, 'product fields must repeat');
@@ -149,10 +158,26 @@ namespace {
     check($collector->rows[3]['product_productId'] === 103 && !array_key_exists('tradeproduct_TradeProductId', $collector->rows[3]), 'empty trade list must leave product-only row');
 
     try {
-        (new ImportService(new OutputCollector(), 'invalid'))->run();
+        (new ImportService(new OutputCollector(), 'invalid', 'customer-id', 'customer-secret', $productsUrl))->run();
         throw new \RuntimeException('invalid mode must fail');
     } catch (\InvalidArgumentException $e) {
         check(str_contains($e->getMessage(), 'TRADE_PRODUCT_MODE'), 'invalid mode error should identify the variable');
+    }
+
+    foreach ([
+        ['', 'customer-secret', $productsUrl, 'ETIMIX_CLIENT_ID'],
+        ['customer-id', '', $productsUrl, 'ETIMIX_CLIENT_SECRET'],
+        ['customer-id', 'customer-secret', 'http://customer.example.test/api/v2/products', 'ETIMIX_PRODUCTS_URL'],
+        ['customer-id', 'customer-secret', 'https://customer.example.test/api/v2/products?x=1', 'ETIMIX_PRODUCTS_URL'],
+    ] as [$id, $secret, $url, $errorField]) {
+        $GLOBALS['requestedUrls'] = [];
+        try {
+            (new ImportService(new OutputCollector(), 'numbered', $id, $secret, $url))->run();
+            throw new \RuntimeException('invalid configuration must fail');
+        } catch (\InvalidArgumentException $e) {
+            check(str_contains($e->getMessage(), $errorField), 'error should identify the invalid configuration field');
+            check($GLOBALS['requestedUrls'] === [], 'invalid configuration must not trigger HTTP requests');
+        }
     }
 
     echo "Import mapping checks passed.\n";

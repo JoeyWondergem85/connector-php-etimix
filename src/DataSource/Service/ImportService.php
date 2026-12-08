@@ -11,6 +11,9 @@ readonly class ImportService
     public function __construct(
         private ContainerApiInterface $containerApi,
         private string $tradeProductMode,
+        private string $clientId,
+        private string $clientSecret,
+        private string $productsUrlBase,
     ) {}
 
     public function run(): void
@@ -19,23 +22,28 @@ readonly class ImportService
             throw new \InvalidArgumentException('TRADE_PRODUCT_MODE must be "numbered" or "repeated".');
         }
 
-        $this->containerApi->info('Starting product import.');
+        if (
+            filter_var($this->productsUrlBase, FILTER_VALIDATE_URL) === false
+            || parse_url($this->productsUrlBase, PHP_URL_SCHEME) !== 'https'
+            || parse_url($this->productsUrlBase, PHP_URL_QUERY) !== null
+            || parse_url($this->productsUrlBase, PHP_URL_FRAGMENT) !== null
+            || parse_url($this->productsUrlBase, PHP_URL_USER) !== null
+            || parse_url($this->productsUrlBase, PHP_URL_PASS) !== null
+        ) {
+            throw new \InvalidArgumentException('ETIMIX_PRODUCTS_URL must be an HTTPS URL without credentials, query, or fragment.');
+        }
 
-        // Fetch OAuth token from Etimix and then fetch products
-        // TODO: fill these with your credentials
-        $clientId = 'ProPlanet Sales Joey'; // e.g. 'your_client_id'
-        $clientSecret = 'c396b1d6-bc85-4bc8-8241-f8a66c3a4a5a'; // e.g. 'your_client_secret' using now created test key for products up
+        $this->containerApi->info('Starting product import.');
 
         $products = [];
 
-        // Only attempt call when credentials are provided
-        if ($clientId !== '' && $clientSecret !== '') {
+        if (trim($this->clientId) !== '' && trim($this->clientSecret) !== '') {
             // Get access token (client_credentials grant)
             $tokenUrl = 'https://api.etimix.com/oauth/access_token';
             $postFields = http_build_query([
                 'grant_type' => 'client_credentials',
-                'client_id' => $clientId,
-                'client_secret' => $clientSecret,
+                'client_id' => $this->clientId,
+                'client_secret' => $this->clientSecret,
             ]);
 
             $ch = curl_init($tokenUrl);
@@ -60,13 +68,12 @@ readonly class ImportService
                     $accessToken = $tokenData['access_token'];
 
                     // Fetch products with pagination and map to {id, name}
-                    $productsUrlBase = 'https://api.etimix.com/api/v2/products';
                     $offset = 0;
                     $limit = 10; // adjust as needed
                     $totalCount = null;
 
                     do {
-                        $url = $productsUrlBase . '?limit=' . $limit . '&offset=' . $offset . '&excludeNulls=true';
+                        $url = $this->productsUrlBase . '?limit=' . $limit . '&offset=' . $offset . '&excludeNulls=true';
                         $ch = curl_init($url);
                         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                         curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -300,7 +307,7 @@ readonly class ImportService
                 }
             }
         } else {
-            $this->containerApi->info('OAuth client_id / client_secret not set. Skipping remote import.');
+            throw new \InvalidArgumentException('ETIMIX_CLIENT_ID and ETIMIX_CLIENT_SECRET are required.');
         }
 
         $this->containerApi->appendManyToOutputFile($products);
