@@ -14,13 +14,20 @@ readonly class ImportService
         private ?string $clientId,
         private ?string $clientSecret,
         private ?string $baseApiUrl,
+        private ?string $productsLimit = null,
     ) {}
 
-    public function run(?string $clientId = null, ?string $clientSecret = null, ?string $baseApiUrl = null): void
+    public function run(
+        ?string $clientId = null,
+        ?string $clientSecret = null,
+        ?string $baseApiUrl = null,
+        ?string $productsLimit = null,
+    ): void
     {
         $clientId ??= $this->clientId;
         $clientSecret ??= $this->clientSecret;
         $baseApiUrl ??= $this->baseApiUrl;
+        $productsLimit ??= $this->productsLimit ?? '1000';
 
         if (!in_array($this->tradeProductMode, ['numbered', 'repeated'], true)) {
             throw new \InvalidArgumentException('TRADE_PRODUCT_MODE must be "numbered" or "repeated".');
@@ -30,6 +37,11 @@ readonly class ImportService
             throw new \InvalidArgumentException('ETIMIX_CLIENT_ID and ETIMIX_CLIENT_SECRET are required.');
         }
 
+        if (!ctype_digit($productsLimit) || (int) $productsLimit < 1 || (int) $productsLimit > 250000) {
+            throw new \InvalidArgumentException('ETIMIX_PRODUCTS_LIMIT must be an integer between 1 and 250000.');
+        }
+
+        $limit = (int) $productsLimit;
         if (
             $baseApiUrl === null
             || filter_var($baseApiUrl, FILTER_VALIDATE_URL) === false
@@ -84,7 +96,6 @@ readonly class ImportService
 
                     // Fetch products with pagination and map to {id, name}
                     $offset = 0;
-                    $limit = 10; // adjust as needed
                     $totalCount = null;
 
                     do {
@@ -307,11 +318,6 @@ readonly class ImportService
                                         $products[] = $mapped;
                                     }
                                 }
-                            }
-
-                            // for now always break when offset is higher than 0, to avoid fetching all products in this example
-                            if ($offset > 0){
-                                break;
                             }
 
                             // advance offset

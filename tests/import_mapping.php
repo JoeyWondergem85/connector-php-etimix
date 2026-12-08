@@ -28,6 +28,14 @@ namespace App\DataSource\Service {
 
     function curl_exec(string $handle): string
     {
+        if (isset($GLOBALS['testPaginatedProducts']) && str_contains($handle, '/api/v2/products?')) {
+            parse_str((string) parse_url($handle, PHP_URL_QUERY), $query);
+            return json_encode([
+                'totalCount' => count($GLOBALS['testPaginatedProducts']),
+                'items' => array_slice($GLOBALS['testPaginatedProducts'], (int) $query['offset'], (int) $query['limit']),
+            ], JSON_THROW_ON_ERROR);
+        }
+
         return str_contains($handle, '/oauth/')
             ? ($GLOBALS['testTokenResponse'] ?? '{"access_token":"test-token"}')
             : ($GLOBALS['testProductResponse'] ?? json_encode([
@@ -135,7 +143,7 @@ namespace {
     $collector = new OutputCollector();
     (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $baseApiUrl))->run();
     check(in_array($baseApiUrl . '/oauth/access_token', $GLOBALS['requestedUrls'], true), 'configured base URL must be used for OAuth');
-    check(in_array($baseApiUrl . '/api/v2/products?limit=10&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'configured base URL must be used for products');
+    check(in_array($baseApiUrl . '/api/v2/products?limit=1000&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'unset limit must default to 1000');
     parse_str($GLOBALS['tokenRequestBody'], $tokenRequest);
     check($tokenRequest['client_id'] === 'customer-id' && $tokenRequest['client_secret'] === 'customer-secret', 'configured OAuth credentials must be used');
     check(
@@ -163,13 +171,36 @@ namespace {
     $GLOBALS['requestedUrls'] = [];
     (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl . '/'))->run();
     check(in_array($baseApiUrl . '/oauth/access_token', $GLOBALS['requestedUrls'], true), 'trailing slash must not duplicate OAuth separator');
-    check(in_array($baseApiUrl . '/api/v2/products?limit=10&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'trailing slash must not duplicate products separator');
+    check(in_array($baseApiUrl . '/api/v2/products?limit=1000&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'trailing slash must not duplicate products separator');
 
     $collector = new OutputCollector();
     (new ImportService($collector, 'numbered', 'fallback-id', 'fallback-secret', 'not-a-url'))->run('option-id', 'option-secret', $baseApiUrl);
     parse_str($GLOBALS['tokenRequestBody'], $optionRequest);
     check($optionRequest['client_id'] === 'option-id' && $optionRequest['client_secret'] === 'option-secret', 'CLI options must override configured environment values');
     check(count($collector->rows) === 3, 'CLI options should produce the same output as environment settings');
+
+    $GLOBALS['testPaginatedProducts'] = $GLOBALS['testProducts'];
+    $GLOBALS['requestedUrls'] = [];
+    $collector = new OutputCollector();
+    (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, '1'))->run(null, null, null, '2');
+    check(count($collector->rows) === 3, 'custom limit must still import products from subsequent pages');
+    check(in_array($baseApiUrl . '/api/v2/products?limit=2&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'CLI limit must override configured limit');
+    check(in_array($baseApiUrl . '/api/v2/products?limit=2&offset=2&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'second page must use configured limit as offset step');
+    check(count($GLOBALS['requestedUrls']) === 3, 'pagination must stop after totalCount is reached');
+
+    $GLOBALS['requestedUrls'] = [];
+    $collector = new OutputCollector();
+    (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, '1'))->run();
+    check(count($collector->rows) === 3, 'configured limit must import beyond the former two-page cap');
+    check(in_array($baseApiUrl . '/api/v2/products?limit=1&offset=2&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'third page must be fetched');
+    check(count($GLOBALS['requestedUrls']) === 4, 'configured limit should stop after all three pages');
+    unset($GLOBALS['testPaginatedProducts']);
+
+    foreach (['1001', '250000'] as $allowedLimit) {
+        $GLOBALS['requestedUrls'] = [];
+        (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, $allowedLimit))->run();
+        check(in_array($baseApiUrl . '/api/v2/products?limit=' . $allowedLimit . '&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'limits above 1000 through 250000 must be accepted');
+    }
 
     $collector = new OutputCollector();
     (new ImportService($collector, 'repeated', 'customer-id', 'customer-secret', $baseApiUrl))->run();
@@ -230,6 +261,17 @@ namespace {
         } catch (\InvalidArgumentException $e) {
             check(str_contains($e->getMessage(), $errorField), 'error should identify the invalid configuration field');
             check($GLOBALS['requestedUrls'] === [], 'invalid configuration must not trigger HTTP requests');
+        }
+    }
+
+    foreach (['0', '-1', '1.5', '250001', 'abc', ''] as $invalidLimit) {
+        $GLOBALS['requestedUrls'] = [];
+        try {
+            (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, $invalidLimit))->run();
+            throw new \RuntimeException('invalid limit must fail');
+        } catch (\InvalidArgumentException $e) {
+            check(str_contains($e->getMessage(), 'ETIMIX_PRODUCTS_LIMIT'), 'invalid limit must identify its setting');
+            check($GLOBALS['requestedUrls'] === [], 'invalid limit must not trigger HTTP requests');
         }
     }
 

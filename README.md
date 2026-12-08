@@ -9,8 +9,11 @@ This connector supports both Productsup execution modes. In the Dev Portal, add 
 | `etimix_client_id` | `input` | `ETIMIX_CLIENT_ID` |
 | `etimix_client_secret` | `password` | `ETIMIX_CLIENT_SECRET` |
 | `etimix_baseapi_url` | `input` | `ETIMIX_BASEAPI_URL` |
+| `etimix_products_limit` (optional) | `input` | `ETIMIX_PRODUCTS_LIMIT` |
 
 Set the API base URL to the HTTPS origin (for example `https://api.etimix.com`, optionally with a trailing slash). The connector calls `/oauth/access_token` and `/api/v2/products` on that origin and appends pagination parameters to the products request. Replace the old `etimix_products_url` Individual configuration field with `etimix_baseapi_url` for each site; the old name is no longer read. Do not commit credentials to `.env`; for local runs, supply these variables outside version control.
+
+The optional `etimix_products_limit` sets products per API request. Leave it unset for the default of `1000`; values must be whole numbers from `1` to `250000`. The connector requests subsequent pages until the API reports all products or returns no more items.
 
 Productsup's execution mode is fixed when the connector is created. A command option overrides the corresponding environment variable when supplied; omitted options fall back to their environment variables. **Environment variable mode is preferable for credentials:** command-option mode can expose the client secret in process commands and execution logs. If Productsup has an Etimix Authentication provider, use that for per-customer credentials instead of a password field (and wire the corresponding `PUP_AUTH_` variables).
 
