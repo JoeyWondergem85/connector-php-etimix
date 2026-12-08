@@ -17,6 +17,11 @@ readonly class ImportService
         private ?string $productsLimit = null,
     ) {}
 
+    private static function isBlankLimit(?string $limit): bool
+    {
+        return $limit === null || preg_match('/\A[\p{Z}\s]*\z/u', $limit) === 1;
+    }
+
     public function run(
         ?string $clientId = null,
         ?string $clientSecret = null,
@@ -27,10 +32,10 @@ readonly class ImportService
         $clientId ??= $this->clientId;
         $clientSecret ??= $this->clientSecret;
         $baseApiUrl ??= $this->baseApiUrl;
-        if (trim($productsLimit ?? '') === '') {
+        if (self::isBlankLimit($productsLimit)) {
             $productsLimit = $this->productsLimit;
         }
-        if (trim($productsLimit ?? '') === '') {
+        if (self::isBlankLimit($productsLimit)) {
             $productsLimit = '1000';
         }
 

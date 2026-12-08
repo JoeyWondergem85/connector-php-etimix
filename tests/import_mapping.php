@@ -202,7 +202,7 @@ namespace {
         check(in_array($baseApiUrl . '/api/v2/products?limit=' . $allowedLimit . '&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'limits above 1000 through 250000 must be accepted');
     }
 
-    foreach (['', '   '] as $blankLimit) {
+    foreach (['', '   ', "\u{00A0}", "\u{2003}"] as $blankLimit) {
         $GLOBALS['requestedUrls'] = [];
         (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, $blankLimit))->run();
         check(in_array($baseApiUrl . '/api/v2/products?limit=1000&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'blank configured limit must default to 1000');
@@ -210,6 +210,10 @@ namespace {
         $GLOBALS['requestedUrls'] = [];
         (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, '2'))->run(null, null, null, $blankLimit);
         check(in_array($baseApiUrl . '/api/v2/products?limit=2&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'blank CLI limit must use configured limit');
+
+        $GLOBALS['requestedUrls'] = [];
+        (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, $blankLimit))->run(null, null, null, $blankLimit);
+        check(in_array($baseApiUrl . '/api/v2/products?limit=1000&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'blank CLI and configured limits must default to 1000');
     }
 
     $collector = new OutputCollector();
