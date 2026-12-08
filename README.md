@@ -14,6 +14,8 @@ Set the products URL to the full HTTPS endpoint without query parameters (for ex
 
 Productsup's execution mode is fixed when the connector is created. If your connector uses **Command options** instead, these fields would become `--etimix_client_id`, etc. and would not work with this environment-variable implementation. If Productsup has an Etimix Authentication provider, use that for per-customer credentials instead of a password field (and wire the corresponding `PUP_AUTH_` variables).
 
+The build health check may run `connector:run:import --help` before customer settings are provided. Help does not require these variables; running the import does.
+
 ## Trade-product output
 
 The import reads `/api/v2/products` and writes product and trade-product fields to Productsup. Set the `TRADE_PRODUCT_MODE` environment variable in the connector runtime to choose the output layout:
