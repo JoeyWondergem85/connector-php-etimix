@@ -22,3 +22,4 @@ services:
             $clientId: '%env(default::ETIMIX_CLIENT_ID)%'
             $clientSecret: '%env(default::ETIMIX_CLIENT_SECRET)%'
             $baseApiUrl: '%env(default::ETIMIX_BASEAPI_URL)%'
+            $productsLimit: '%env(default::ETIMIX_PRODUCTS_LIMIT)%'
