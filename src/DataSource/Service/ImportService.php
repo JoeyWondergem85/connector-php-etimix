@@ -13,14 +13,14 @@ readonly class ImportService
         private string $tradeProductMode,
         private ?string $clientId,
         private ?string $clientSecret,
-        private ?string $productsUrlBase,
+        private ?string $baseApiUrl,
     ) {}
 
-    public function run(?string $clientId = null, ?string $clientSecret = null, ?string $productsUrlBase = null): void
+    public function run(?string $clientId = null, ?string $clientSecret = null, ?string $baseApiUrl = null): void
     {
         $clientId ??= $this->clientId;
         $clientSecret ??= $this->clientSecret;
-        $productsUrlBase ??= $this->productsUrlBase;
+        $baseApiUrl ??= $this->baseApiUrl;
 
         if (!in_array($this->tradeProductMode, ['numbered', 'repeated'], true)) {
             throw new \InvalidArgumentException('TRADE_PRODUCT_MODE must be "numbered" or "repeated".');
@@ -31,24 +31,26 @@ readonly class ImportService
         }
 
         if (
-            $productsUrlBase === null
-            || filter_var($productsUrlBase, FILTER_VALIDATE_URL) === false
-            || parse_url($productsUrlBase, PHP_URL_SCHEME) !== 'https'
-            || parse_url($productsUrlBase, PHP_URL_QUERY) !== null
-            || parse_url($productsUrlBase, PHP_URL_FRAGMENT) !== null
-            || parse_url($productsUrlBase, PHP_URL_USER) !== null
-            || parse_url($productsUrlBase, PHP_URL_PASS) !== null
+            $baseApiUrl === null
+            || filter_var($baseApiUrl, FILTER_VALIDATE_URL) === false
+            || parse_url($baseApiUrl, PHP_URL_SCHEME) !== 'https'
+            || !in_array(parse_url($baseApiUrl, PHP_URL_PATH), [null, '', '/'], true)
+            || parse_url($baseApiUrl, PHP_URL_QUERY) !== null
+            || parse_url($baseApiUrl, PHP_URL_FRAGMENT) !== null
+            || parse_url($baseApiUrl, PHP_URL_USER) !== null
+            || parse_url($baseApiUrl, PHP_URL_PASS) !== null
         ) {
-            throw new \InvalidArgumentException('ETIMIX_PRODUCTS_URL must be an HTTPS URL without credentials, query, or fragment.');
+            throw new \InvalidArgumentException('ETIMIX_BASEAPI_URL must be an HTTPS origin without a path, credentials, query, or fragment.');
         }
 
+        $baseApiUrl = rtrim($baseApiUrl, '/');
         $this->containerApi->info('Starting product import.');
 
         $products = [];
 
         if ($clientId !== '' && $clientSecret !== '') {
             // Get access token (client_credentials grant)
-            $tokenUrl = 'https://api.etimix.com/oauth/access_token';
+            $tokenUrl = $baseApiUrl . '/oauth/access_token';
             $postFields = http_build_query([
                 'grant_type' => 'client_credentials',
                 'client_id' => $clientId,
@@ -86,7 +88,7 @@ readonly class ImportService
                     $totalCount = null;
 
                     do {
-                        $url = $productsUrlBase . '?limit=' . $limit . '&offset=' . $offset . '&excludeNulls=true';
+                        $url = $baseApiUrl . '/api/v2/products?limit=' . $limit . '&offset=' . $offset . '&excludeNulls=true';
                         $ch = curl_init($url);
                         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                         curl_setopt($ch, CURLOPT_HTTPHEADER, [

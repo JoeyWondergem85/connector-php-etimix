@@ -9,7 +9,7 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
-foreach (['ETIMIX_CLIENT_ID', 'ETIMIX_CLIENT_SECRET', 'ETIMIX_PRODUCTS_URL'] as $name) {
+foreach (['ETIMIX_CLIENT_ID', 'ETIMIX_CLIENT_SECRET', 'ETIMIX_BASEAPI_URL'] as $name) {
     unset($_ENV[$name], $_SERVER[$name]);
     putenv($name);
 }
@@ -42,16 +42,16 @@ $configuredStatus = $app->run(new ArrayInput([
     'command' => 'connector:run:import',
     '--etimix_client_id' => 'test-id',
     '--etimix_client_secret' => 'test-secret',
-    '--etimix_products_url' => 'not-a-url',
+    '--etimix_baseapi_url' => 'not-a-url',
 ]), $configured);
 
-if ($configuredStatus !== 1 || !str_contains($configured->fetch(), 'ETIMIX_PRODUCTS_URL')) {
+if ($configuredStatus !== 1 || !str_contains($configured->fetch(), 'ETIMIX_BASEAPI_URL')) {
     throw new RuntimeException('CLI customer options must reach import validation without requiring environment variables.');
 }
 
 $_ENV['ETIMIX_CLIENT_ID'] = 'test-id';
 $_ENV['ETIMIX_CLIENT_SECRET'] = 'test-secret';
-$_ENV['ETIMIX_PRODUCTS_URL'] = 'not-a-url';
+$_ENV['ETIMIX_BASEAPI_URL'] = 'not-a-url';
 
 $envApp = new Application(new Kernel('test', true));
 $envApp->setAutoExit(false);
@@ -61,7 +61,7 @@ $envStatus = $envApp->run(new ArrayInput([
     'command' => 'connector:run:import',
 ]), $environment);
 
-if ($envStatus !== 1 || !str_contains($environment->fetch(), 'ETIMIX_PRODUCTS_URL')) {
+if ($envStatus !== 1 || !str_contains($environment->fetch(), 'ETIMIX_BASEAPI_URL')) {
     throw new RuntimeException('Environment variable execution mode must remain supported.');
 }
 

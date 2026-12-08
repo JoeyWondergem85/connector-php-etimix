@@ -27,7 +27,7 @@ class RunImportCommand extends Command
         $this
             ->addOption('etimix_client_id', null, InputOption::VALUE_REQUIRED, 'Etimix client ID.')
             ->addOption('etimix_client_secret', null, InputOption::VALUE_REQUIRED, 'Etimix client secret.')
-            ->addOption('etimix_products_url', null, InputOption::VALUE_REQUIRED, 'Etimix products endpoint.');
+            ->addOption('etimix_baseapi_url', null, InputOption::VALUE_REQUIRED, 'Etimix API base URL (HTTPS origin).');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -36,7 +36,7 @@ class RunImportCommand extends Command
             ($this->importService)()->run(
                 $input->getOption('etimix_client_id'),
                 $input->getOption('etimix_client_secret'),
-                $input->getOption('etimix_products_url'),
+                $input->getOption('etimix_baseapi_url'),
             );
         } catch (\Throwable $e) {
             $output->writeln('<error>Import failed: ' . $e->getMessage() . '</error>');
