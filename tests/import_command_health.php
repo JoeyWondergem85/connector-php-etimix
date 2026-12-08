@@ -50,34 +50,37 @@ if ($configuredStatus !== 1 || !str_contains($configured->fetch(), 'ETIMIX_PRODU
     throw new RuntimeException('CLI limit option must reach import validation without requiring environment variables.');
 }
 
-$blankOption = new BufferedOutput();
-$blankOptionStatus = $app->run(new ArrayInput([
-    'command' => 'connector:run:import',
-    '--etimix_client_id' => 'test-id',
-    '--etimix_client_secret' => 'test-secret',
-    '--etimix_baseapi_url' => 'not-a-url',
-    '--etimix_products_limit' => '',
-]), $blankOption);
+foreach (['', "\u{00A0}"] as $blankLimit) {
+    $blankOption = new BufferedOutput();
+    $blankOptionStatus = $app->run(new ArrayInput([
+        'command' => 'connector:run:import',
+        '--etimix_client_id' => 'test-id',
+        '--etimix_client_secret' => 'test-secret',
+        '--etimix_baseapi_url' => 'not-a-url',
+        '--etimix_products_limit' => $blankLimit,
+    ]), $blankOption);
 
-if ($blankOptionStatus !== 1 || !str_contains($blankOption->fetch(), 'ETIMIX_BASEAPI_URL')) {
-    throw new RuntimeException('Blank CLI limit must use the default and reach URL validation.');
+    if ($blankOptionStatus !== 1 || !str_contains($blankOption->fetch(), 'ETIMIX_BASEAPI_URL')) {
+        throw new RuntimeException('Blank CLI limit must use the default and reach URL validation.');
+    }
 }
 
 $_ENV['ETIMIX_CLIENT_ID'] = 'test-id';
 $_ENV['ETIMIX_CLIENT_SECRET'] = 'test-secret';
 $_ENV['ETIMIX_BASEAPI_URL'] = 'not-a-url';
-$_ENV['ETIMIX_PRODUCTS_LIMIT'] = '';
+foreach (['', "\u{00A0}"] as $blankLimit) {
+    $_ENV['ETIMIX_PRODUCTS_LIMIT'] = $blankLimit;
+    $envApp = new Application(new Kernel('test', true));
+    $envApp->setAutoExit(false);
+    $envApp->setCatchExceptions(false);
+    $environment = new BufferedOutput();
+    $envStatus = $envApp->run(new ArrayInput([
+        'command' => 'connector:run:import',
+    ]), $environment);
 
-$envApp = new Application(new Kernel('test', true));
-$envApp->setAutoExit(false);
-$envApp->setCatchExceptions(false);
-$environment = new BufferedOutput();
-$envStatus = $envApp->run(new ArrayInput([
-    'command' => 'connector:run:import',
-]), $environment);
-
-if ($envStatus !== 1 || !str_contains($environment->fetch(), 'ETIMIX_BASEAPI_URL')) {
-    throw new RuntimeException('Blank environment limit must use the default and reach URL validation.');
+    if ($envStatus !== 1 || !str_contains($environment->fetch(), 'ETIMIX_BASEAPI_URL')) {
+        throw new RuntimeException('Blank environment limit must use the default and reach URL validation.');
+    }
 }
 
 $_ENV['ETIMIX_PRODUCTS_LIMIT'] = '250001';
