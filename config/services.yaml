@@ -19,3 +19,6 @@ services:
     App\DataSource\Service\ImportService:
         arguments:
             $tradeProductMode: '%env(TRADE_PRODUCT_MODE)%'
+            $clientId: '%env(ETIMIX_CLIENT_ID)%'
+            $clientSecret: '%env(ETIMIX_CLIENT_SECRET)%'
+            $productsUrlBase: '%env(ETIMIX_PRODUCTS_URL)%'
