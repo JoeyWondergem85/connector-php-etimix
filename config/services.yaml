@@ -21,4 +21,4 @@ services:
             $tradeProductMode: '%env(TRADE_PRODUCT_MODE)%'
             $clientId: '%env(default::ETIMIX_CLIENT_ID)%'
             $clientSecret: '%env(default::ETIMIX_CLIENT_SECRET)%'
-            $productsUrlBase: '%env(default::ETIMIX_PRODUCTS_URL)%'
+            $baseApiUrl: '%env(default::ETIMIX_BASEAPI_URL)%'

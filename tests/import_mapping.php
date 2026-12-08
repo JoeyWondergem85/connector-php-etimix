@@ -130,11 +130,12 @@ namespace {
         ['productId' => 103, 'tradeProducts' => []],
     ];
 
-    $productsUrl = 'https://customer.example.test/api/v2/products';
+    $baseApiUrl = 'https://customer.example.test';
     $GLOBALS['requestedUrls'] = [];
     $collector = new OutputCollector();
-    (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $productsUrl))->run();
-    check(in_array($productsUrl . '?limit=10&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'configured products URL must be used');
+    (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $baseApiUrl))->run();
+    check(in_array($baseApiUrl . '/oauth/access_token', $GLOBALS['requestedUrls'], true), 'configured base URL must be used for OAuth');
+    check(in_array($baseApiUrl . '/api/v2/products?limit=10&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'configured base URL must be used for products');
     parse_str($GLOBALS['tokenRequestBody'], $tokenRequest);
     check($tokenRequest['client_id'] === 'customer-id' && $tokenRequest['client_secret'] === 'customer-secret', 'configured OAuth credentials must be used');
     check(
@@ -159,14 +160,19 @@ namespace {
     check($collector->rows[1]['tradeproduct_1_leadtime'] === 3, 'single trade product must be included');
     check(!array_key_exists('tradeproduct_1_TradeProductId', $collector->rows[2]), 'empty trade list must leave product-only row');
 
+    $GLOBALS['requestedUrls'] = [];
+    (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl . '/'))->run();
+    check(in_array($baseApiUrl . '/oauth/access_token', $GLOBALS['requestedUrls'], true), 'trailing slash must not duplicate OAuth separator');
+    check(in_array($baseApiUrl . '/api/v2/products?limit=10&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'trailing slash must not duplicate products separator');
+
     $collector = new OutputCollector();
-    (new ImportService($collector, 'numbered', 'fallback-id', 'fallback-secret', 'not-a-url'))->run('option-id', 'option-secret', $productsUrl);
+    (new ImportService($collector, 'numbered', 'fallback-id', 'fallback-secret', 'not-a-url'))->run('option-id', 'option-secret', $baseApiUrl);
     parse_str($GLOBALS['tokenRequestBody'], $optionRequest);
     check($optionRequest['client_id'] === 'option-id' && $optionRequest['client_secret'] === 'option-secret', 'CLI options must override configured environment values');
     check(count($collector->rows) === 3, 'CLI options should produce the same output as environment settings');
 
     $collector = new OutputCollector();
-    (new ImportService($collector, 'repeated', 'customer-id', 'customer-secret', $productsUrl))->run();
+    (new ImportService($collector, 'repeated', 'customer-id', 'customer-secret', $baseApiUrl))->run();
     check(count($collector->rows) === 4, 'repeated mode should emit one row per trade product and preserve empty products');
     check(str_contains($collector->notification, '4 rows'), 'repeated notification must count output rows');
     check($collector->rows[0]['product_productId'] === 101 && $collector->rows[1]['product_productId'] === 101, 'product fields must repeat');
@@ -191,7 +197,7 @@ namespace {
         $GLOBALS[$setting] = $value;
         $collector = new OutputCollector();
         try {
-            (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $productsUrl))->run();
+            (new ImportService($collector, 'numbered', 'customer-id', 'customer-secret', $baseApiUrl))->run();
             throw new \RuntimeException('Expected import failure: ' . $setting);
         } catch (\RuntimeException $e) {
             check(str_contains($e->getMessage(), $expectedMessage), 'failure should report its stage: ' . $setting);
@@ -204,17 +210,18 @@ namespace {
     }
 
     try {
-        (new ImportService(new OutputCollector(), 'invalid', 'customer-id', 'customer-secret', $productsUrl))->run();
+        (new ImportService(new OutputCollector(), 'invalid', 'customer-id', 'customer-secret', $baseApiUrl))->run();
         throw new \RuntimeException('invalid mode must fail');
     } catch (\InvalidArgumentException $e) {
         check(str_contains($e->getMessage(), 'TRADE_PRODUCT_MODE'), 'invalid mode error should identify the variable');
     }
 
     foreach ([
-        ['', 'customer-secret', $productsUrl, 'ETIMIX_CLIENT_ID'],
-        ['customer-id', '', $productsUrl, 'ETIMIX_CLIENT_SECRET'],
-        ['customer-id', 'customer-secret', 'http://customer.example.test/api/v2/products', 'ETIMIX_PRODUCTS_URL'],
-        ['customer-id', 'customer-secret', 'https://customer.example.test/api/v2/products?x=1', 'ETIMIX_PRODUCTS_URL'],
+        ['', 'customer-secret', $baseApiUrl, 'ETIMIX_CLIENT_ID'],
+        ['customer-id', '', $baseApiUrl, 'ETIMIX_CLIENT_SECRET'],
+        ['customer-id', 'customer-secret', 'http://customer.example.test', 'ETIMIX_BASEAPI_URL'],
+        ['customer-id', 'customer-secret', $baseApiUrl . '/api/v2/products', 'ETIMIX_BASEAPI_URL'],
+        ['customer-id', 'customer-secret', $baseApiUrl . '?x=1', 'ETIMIX_BASEAPI_URL'],
     ] as [$id, $secret, $url, $errorField]) {
         $GLOBALS['requestedUrls'] = [];
         try {
