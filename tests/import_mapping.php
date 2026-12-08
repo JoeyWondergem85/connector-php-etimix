@@ -202,6 +202,16 @@ namespace {
         check(in_array($baseApiUrl . '/api/v2/products?limit=' . $allowedLimit . '&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'limits above 1000 through 250000 must be accepted');
     }
 
+    foreach (['', '   '] as $blankLimit) {
+        $GLOBALS['requestedUrls'] = [];
+        (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, $blankLimit))->run();
+        check(in_array($baseApiUrl . '/api/v2/products?limit=1000&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'blank configured limit must default to 1000');
+
+        $GLOBALS['requestedUrls'] = [];
+        (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, '2'))->run(null, null, null, $blankLimit);
+        check(in_array($baseApiUrl . '/api/v2/products?limit=2&offset=0&excludeNulls=true', $GLOBALS['requestedUrls'], true), 'blank CLI limit must use configured limit');
+    }
+
     $collector = new OutputCollector();
     (new ImportService($collector, 'repeated', 'customer-id', 'customer-secret', $baseApiUrl))->run();
     check(count($collector->rows) === 4, 'repeated mode should emit one row per trade product and preserve empty products');
@@ -264,7 +274,7 @@ namespace {
         }
     }
 
-    foreach (['0', '-1', '1.5', '250001', 'abc', ''] as $invalidLimit) {
+    foreach (['0', '-1', '1.5', '250001', 'abc'] as $invalidLimit) {
         $GLOBALS['requestedUrls'] = [];
         try {
             (new ImportService(new OutputCollector(), 'numbered', 'customer-id', 'customer-secret', $baseApiUrl, $invalidLimit))->run();
