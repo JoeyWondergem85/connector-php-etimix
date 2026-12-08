@@ -11,24 +11,33 @@ readonly class ImportService
     public function __construct(
         private ContainerApiInterface $containerApi,
         private string $tradeProductMode,
-        private string $clientId,
-        private string $clientSecret,
-        private string $productsUrlBase,
+        private ?string $clientId,
+        private ?string $clientSecret,
+        private ?string $productsUrlBase,
     ) {}
 
-    public function run(): void
+    public function run(?string $clientId = null, ?string $clientSecret = null, ?string $productsUrlBase = null): void
     {
+        $clientId ??= $this->clientId;
+        $clientSecret ??= $this->clientSecret;
+        $productsUrlBase ??= $this->productsUrlBase;
+
         if (!in_array($this->tradeProductMode, ['numbered', 'repeated'], true)) {
             throw new \InvalidArgumentException('TRADE_PRODUCT_MODE must be "numbered" or "repeated".');
         }
 
+        if (trim($clientId ?? '') === '' || trim($clientSecret ?? '') === '') {
+            throw new \InvalidArgumentException('ETIMIX_CLIENT_ID and ETIMIX_CLIENT_SECRET are required.');
+        }
+
         if (
-            filter_var($this->productsUrlBase, FILTER_VALIDATE_URL) === false
-            || parse_url($this->productsUrlBase, PHP_URL_SCHEME) !== 'https'
-            || parse_url($this->productsUrlBase, PHP_URL_QUERY) !== null
-            || parse_url($this->productsUrlBase, PHP_URL_FRAGMENT) !== null
-            || parse_url($this->productsUrlBase, PHP_URL_USER) !== null
-            || parse_url($this->productsUrlBase, PHP_URL_PASS) !== null
+            $productsUrlBase === null
+            || filter_var($productsUrlBase, FILTER_VALIDATE_URL) === false
+            || parse_url($productsUrlBase, PHP_URL_SCHEME) !== 'https'
+            || parse_url($productsUrlBase, PHP_URL_QUERY) !== null
+            || parse_url($productsUrlBase, PHP_URL_FRAGMENT) !== null
+            || parse_url($productsUrlBase, PHP_URL_USER) !== null
+            || parse_url($productsUrlBase, PHP_URL_PASS) !== null
         ) {
             throw new \InvalidArgumentException('ETIMIX_PRODUCTS_URL must be an HTTPS URL without credentials, query, or fragment.');
         }
@@ -37,13 +46,13 @@ readonly class ImportService
 
         $products = [];
 
-        if (trim($this->clientId) !== '' && trim($this->clientSecret) !== '') {
+        if ($clientId !== '' && $clientSecret !== '') {
             // Get access token (client_credentials grant)
             $tokenUrl = 'https://api.etimix.com/oauth/access_token';
             $postFields = http_build_query([
                 'grant_type' => 'client_credentials',
-                'client_id' => $this->clientId,
-                'client_secret' => $this->clientSecret,
+                'client_id' => $clientId,
+                'client_secret' => $clientSecret,
             ]);
 
             $ch = curl_init($tokenUrl);
@@ -59,12 +68,16 @@ readonly class ImportService
             curl_close($ch);
 
             if ($resp === false || $curlErr !== '') {
-                $this->containerApi->info('Failed to request access token: ' . $curlErr);
+                $this->fail('OAuth request failed (transport error, HTTP ' . $httpCode . ').');
+            } elseif ($httpCode < 200 || $httpCode >= 300) {
+                $this->fail('OAuth request failed (HTTP ' . $httpCode . ').');
             } else {
                 $tokenData = json_decode($resp, true);
                 if (json_last_error() !== JSON_ERROR_NONE) {
-                    $this->containerApi->info('Invalid JSON response when requesting access token.');
-                } elseif (!empty($tokenData['access_token'])) {
+                    $this->fail('OAuth response was not valid JSON (HTTP ' . $httpCode . ').');
+                }
+                if (is_array($tokenData) && is_string($tokenData['access_token'] ?? null) && $tokenData['access_token'] !== '') {
+                    $this->containerApi->info('OAuth access token received (HTTP ' . $httpCode . ').');
                     $accessToken = $tokenData['access_token'];
 
                     // Fetch products with pagination and map to {id, name}
@@ -73,7 +86,7 @@ readonly class ImportService
                     $totalCount = null;
 
                     do {
-                        $url = $this->productsUrlBase . '?limit=' . $limit . '&offset=' . $offset . '&excludeNulls=true';
+                        $url = $productsUrlBase . '?limit=' . $limit . '&offset=' . $offset . '&excludeNulls=true';
                         $ch = curl_init($url);
                         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                         curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -86,19 +99,29 @@ readonly class ImportService
                         curl_close($ch);
 
                         if ($resp === false || $curlErr !== '') {
-                            $this->containerApi->info('Failed to fetch products: ' . $curlErr);
-                            break;
+                            $this->fail('Products request failed (transport error, HTTP ' . $httpCode . ', offset ' . $offset . ').');
+                        }
+                        if ($httpCode < 200 || $httpCode >= 300) {
+                            $this->fail('Products request failed (HTTP ' . $httpCode . ', offset ' . $offset . ').');
                         }
 
                         $data = json_decode($resp, true);
                         if (json_last_error() !== JSON_ERROR_NONE) {
-                            $this->containerApi->info('Invalid JSON response when fetching products: ' . json_last_error_msg());
-                            break;
+                            $this->fail('Products response was not valid JSON (HTTP ' . $httpCode . ', offset ' . $offset . ').');
+                        }
+                        if (!is_array($data) || !isset($data['items']) || !is_array($data['items'])) {
+                            $this->fail('Products response did not contain an items array (HTTP ' . $httpCode . ', offset ' . $offset . ').');
                         }
 
                         if ($totalCount === null && isset($data['totalCount'])) {
                             $totalCount = (int) $data['totalCount'];
                         }
+
+                        $this->containerApi->info(
+                            'Products response: HTTP ' . $httpCode . ', offset ' . $offset
+                            . ', items ' . count($data['items'])
+                            . ', totalCount ' . ($totalCount === null ? 'not provided' : $totalCount) . '.'
+                        );
 
                         if (!empty($data['items']) && is_array($data['items'])) {
                             foreach ($data['items'] as $item) {
@@ -303,11 +326,15 @@ readonly class ImportService
 
                     } while (true);
                 } else {
-                    $this->containerApi->info('Access token not present in OAuth response. HTTP code: ' . $httpCode);
+                    $this->fail('OAuth response did not contain an access token (HTTP ' . $httpCode . ').');
                 }
             }
         } else {
             throw new \InvalidArgumentException('ETIMIX_CLIENT_ID and ETIMIX_CLIENT_SECRET are required.');
+        }
+
+        if ($products === []) {
+            $this->fail('Products response contained no importable products (check items and productId fields).');
         }
 
         $this->containerApi->appendManyToOutputFile($products);
@@ -316,5 +343,11 @@ readonly class ImportService
 
         // Notify the end-user in the Productsup notification panel
         $this->containerApi->sendNotification('success', 'Import completed: ' . \count($products) . ' rows imported.');
+    }
+
+    private function fail(string $message): never
+    {
+        $this->containerApi->error($message);
+        throw new \RuntimeException($message);
     }
 }

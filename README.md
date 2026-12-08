@@ -2,7 +2,7 @@
 
 ## Customer-specific Etimix settings
 
-This connector expects Productsup's **Environment variable** execution mode. In the Dev Portal, add these required **Individual configuration** fields; values supplied by each customer become the corresponding environment variables at runtime:
+This connector supports both Productsup execution modes. In the Dev Portal, add these required **Individual configuration** fields; in **Environment variable** mode they become the listed variables, and in **Command options** mode they become `--etimix_client_id`, `--etimix_client_secret`, and `--etimix_products_url`:
 
 | Command option | Field type | Runtime variable |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ This connector expects Productsup's **Environment variable** execution mode. In 
 
 Set the products URL to the full HTTPS endpoint without query parameters (for example `https://api.etimix.com/api/v2/products`). The connector appends its own pagination parameters. The OAuth token endpoint remains `https://api.etimix.com/oauth/access_token` for all customers. Do not commit credentials to `.env`; for local runs, supply these variables outside version control.
 
-Productsup's execution mode is fixed when the connector is created. If your connector uses **Command options** instead, these fields would become `--etimix_client_id`, etc. and would not work with this environment-variable implementation. If Productsup has an Etimix Authentication provider, use that for per-customer credentials instead of a password field (and wire the corresponding `PUP_AUTH_` variables).
+Productsup's execution mode is fixed when the connector is created. A command option overrides the corresponding environment variable when supplied; omitted options fall back to their environment variables. **Environment variable mode is preferable for credentials:** command-option mode can expose the client secret in process commands and execution logs. If Productsup has an Etimix Authentication provider, use that for per-customer credentials instead of a password field (and wire the corresponding `PUP_AUTH_` variables).
 
 The build health check may run `connector:run:import --help` before customer settings are provided. Help does not require these variables; running the import does.
 
@@ -28,3 +28,9 @@ The import reads `/api/v2/products` and writes product and trade-product fields 
 Both modes include one product-only row when `tradeProducts` is empty. Every existing product column, including technical descriptions and ETIM features, now begins with `product_` (for example `product_productId`); this changes the previous output column names. Trade-product columns include scalar values only; nested prices, media, packages, related trade products, custom fields, and multilingual descriptions are not exported.
 
 The `repeated` mode is intended to test whether Productsup accepts multiple output rows with the same `product_productId`; this connector does not deduplicate them. An unsupported `TRADE_PRODUCT_MODE` value fails the import instead of silently choosing a layout.
+
+## Import diagnostics
+
+In the Productsup Dev Portal, open your connector's **Utils > Runs** to check the run status and exit code, then **Utils > Logs** for Container API `info` and `error` messages. The Logs page also has a **STDOUT/STDERR** tab for command failures before logging is available. These messages are not printed to the Platform feed view. See [Productsup's monitoring guide](https://help.productsup.com/docs/connector-development/dev-portal/monitoring).
+
+The import logs OAuth and product-request stages, HTTP status, page offset, and item counts without logging credentials, tokens, response bodies, or full URLs. Failed requests, malformed responses, and a zero-row result now fail the run rather than reporting a successful import with an empty file. Productsup's error codes alone cannot identify which upstream condition occurred; check the corresponding connector run log.
